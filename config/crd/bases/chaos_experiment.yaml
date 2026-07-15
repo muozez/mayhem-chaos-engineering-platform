@@ -1,0 +1,166 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: chaosexperiments.mayhem.sh
+spec:
+  group: mayhem.sh
+  names:
+    kind: ChaosExperiment
+    listKind: ChaosExperimentList
+    plural: chaosexperiments
+    singular: chaosexperiment
+    shortNames:
+    - ce
+    - chaos
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Phase
+      type: string
+      jsonPath: .status.phase
+      description: The current phase of the chaos experiment
+    - name: Action
+      type: string
+      jsonPath: .spec.action.type
+      description: The type of chaos action
+    - name: Target-Kind
+      type: string
+      jsonPath: .spec.target.kind
+      description: The targeted workload kind
+    - name: Target-Name
+      type: string
+      jsonPath: .spec.target.name
+      description: The targeted workload name
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            required:
+            - target
+            - action
+            properties:
+              target:
+                type: object
+                required:
+                - kind
+                properties:
+                  kind:
+                    type: string
+                    enum: [Deployment, StatefulSet, DaemonSet, Pod, Namespace]
+                  name:
+                    type: string
+                  namespace:
+                    type: string
+                  labelSelector:
+                    type: object
+                    properties:
+                      matchExpressions:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - key
+                          - operator
+                          properties:
+                            key:
+                              type: string
+                            operator:
+                              type: string
+                            values:
+                              type: array
+                              items:
+                                type: string
+                      matchLabels:
+                        type: object
+                        additionalProperties:
+                          type: string
+              action:
+                type: object
+                required:
+                - type
+                - duration
+                properties:
+                  type:
+                    type: string
+                    enum: [PodKill, CPUStress, MemoryStress, NetworkLatency, PacketLoss, DNSFailure, DiskStress, NodeDrain, NodeCordon]
+                  duration:
+                    type: string
+                  config:
+                    type: object
+                    properties:
+                      cpuLoad:
+                        type: integer
+                      cpuWorkers:
+                        type: integer
+                      memorySize:
+                        type: string
+                      latency:
+                        type: string
+                      jitter:
+                        type: string
+                      lossPercent:
+                        type: integer
+                      diskSize:
+                        type: string
+              safety:
+                type: object
+                properties:
+                  maxAffectedPods:
+                    type: string
+                  forbiddenNamespaces:
+                    type: array
+                    items:
+                      type: string
+                  maxDuration:
+                    type: string
+          status:
+            type: object
+            properties:
+              phase:
+                type: string
+              startTime:
+                type: string
+                format: date-time
+              endTime:
+                type: string
+                format: date-time
+              message:
+                type: string
+              conditions:
+                type: array
+                items:
+                  type: object
+                  required:
+                  - type
+                  - status
+                  - lastTransitionTime
+                  - reason
+                  - message
+                  properties:
+                    type:
+                      type: string
+                    status:
+                      type: string
+                    lastTransitionTime:
+                      type: string
+                      format: date-time
+                    reason:
+                      type: string
+                    message:
+                      type: string
