@@ -1,0 +1,16 @@
+apiVersion: mayhem.sh/v1alpha1
+kind: ChaosPolicy
+metadata:
+  name: default-safety-policy
+  namespace: default
+spec:
+  safety:
+    forbiddenNamespaces:
+      - kube-system
+    maxDuration: 1h
+    maxAffectedPods: "20%"
+  guardrails:
+    - type: PodCrash
+      threshold: "> 1"
+    - type: RequestLatency
+      threshold: "> 200ms"

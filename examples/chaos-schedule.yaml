@@ -1,0 +1,9 @@
+apiVersion: mayhem.sh/v1alpha1
+kind: ChaosSchedule
+metadata:
+  name: nginx-periodic-kill
+  namespace: default
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  templateRef: nginx-kill-template

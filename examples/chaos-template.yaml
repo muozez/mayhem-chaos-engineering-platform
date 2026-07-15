@@ -1,0 +1,17 @@
+apiVersion: mayhem.sh/v1alpha1
+kind: ChaosTemplate
+metadata:
+  name: nginx-kill-template
+  namespace: default
+spec:
+  experimentSpec:
+    target:
+      kind: Pod
+      labelSelector:
+        matchLabels:
+          app: nginx
+    action:
+      type: PodKill
+      duration: 10s
+    safety:
+      maxAffectedPods: "1"
