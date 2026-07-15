@@ -1,6 +1,7 @@
 package v1alpha1
 
 import (
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -120,6 +121,98 @@ type ChaosExperimentList struct {
 	Items           []ChaosExperiment `json:"items"`
 }
 
+// ChaosTemplateSpec defines the desired state of ChaosTemplate
+type ChaosTemplateSpec struct {
+	ExperimentSpec ChaosExperimentSpec `json:"experimentSpec"`
+}
+
+// +kubebuilder:object:root=true
+
+// ChaosTemplate is the Schema for the chaostemplates API
+type ChaosTemplate struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec ChaosTemplateSpec `json:"spec,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// ChaosTemplateList contains a list of ChaosTemplate
+type ChaosTemplateList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ChaosTemplate `json:"items"`
+}
+
+// ChaosScheduleSpec defines the desired state of ChaosSchedule
+type ChaosScheduleSpec struct {
+	Schedule          string               `json:"schedule"`
+	TemplateRef       string               `json:"templateRef,omitempty"`
+	ExperimentSpec    *ChaosExperimentSpec `json:"experimentSpec,omitempty"`
+	ConcurrencyPolicy string               `json:"concurrencyPolicy,omitempty"`
+}
+
+// ChaosScheduleStatus defines the observed state of ChaosSchedule
+type ChaosScheduleStatus struct {
+	LastScheduledTime *metav1.Time            `json:"lastScheduledTime,omitempty"`
+	Active            []corev1.ObjectReference `json:"active,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+// +kubebuilder:subresource:status
+
+// ChaosSchedule is the Schema for the chaosschedules API
+type ChaosSchedule struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec   ChaosScheduleSpec   `json:"spec,omitempty"`
+	Status ChaosScheduleStatus `json:"status,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// ChaosScheduleList contains a list of ChaosSchedule
+type ChaosScheduleList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ChaosSchedule `json:"items"`
+}
+
+// GuardrailSpec defines metrics and thresholds to monitor during experiments
+type GuardrailSpec struct {
+	Type      string                `json:"type"`
+	Threshold string                `json:"threshold"`
+	Query     string                `json:"query,omitempty"`
+	Selector  *metav1.LabelSelector `json:"selector,omitempty"`
+}
+
+// ChaosPolicySpec defines the safety rules and guardrails
+type ChaosPolicySpec struct {
+	Safety     SafetySpec      `json:"safety,omitempty"`
+	Guardrails []GuardrailSpec `json:"guardrails,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// ChaosPolicy is the Schema for the chaospolicies API
+type ChaosPolicy struct {
+	metav1.TypeMeta   `json:",inline"`
+	metav1.ObjectMeta `json:"metadata,omitempty"`
+
+	Spec ChaosPolicySpec `json:"spec,omitempty"`
+}
+
+// +kubebuilder:object:root=true
+
+// ChaosPolicyList contains a list of ChaosPolicy
+type ChaosPolicyList struct {
+	metav1.TypeMeta `json:",inline"`
+	metav1.ListMeta `json:"metadata,omitempty"`
+	Items           []ChaosPolicy `json:"items"`
+}
+
 // SchemeGroupVersion is group version used to register these objects
 var SchemeGroupVersion = schema.GroupVersion{Group: "mayhem.sh", Version: "v1alpha1"}
 
@@ -145,6 +238,12 @@ func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(SchemeGroupVersion,
 		&ChaosExperiment{},
 		&ChaosExperimentList{},
+		&ChaosTemplate{},
+		&ChaosTemplateList{},
+		&ChaosSchedule{},
+		&ChaosScheduleList{},
+		&ChaosPolicy{},
+		&ChaosPolicyList{},
 	)
 	metav1.AddToGroupVersion(scheme, SchemeGroupVersion)
 	return nil
