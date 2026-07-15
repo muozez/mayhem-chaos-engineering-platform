@@ -9,13 +9,14 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"mayhem/pkg/api/v1alpha1"
 	"mayhem/pkg/safety"
 )
 
 type PodKillAction struct{}
 
-func (a *PodKillAction) Inject(ctx context.Context, client kubernetes.Interface, exp *v1alpha1.ChaosExperiment) error {
+func (a *PodKillAction) Inject(ctx context.Context, client kubernetes.Interface, config *rest.Config, exp *v1alpha1.ChaosExperiment) error {
 	pods, err := ResolveTargetPods(ctx, client, exp)
 	if err != nil {
 		return err
@@ -49,7 +50,7 @@ func (a *PodKillAction) Inject(ctx context.Context, client kubernetes.Interface,
 	return nil
 }
 
-func (a *PodKillAction) Rollback(ctx context.Context, client kubernetes.Interface, exp *v1alpha1.ChaosExperiment) error {
+func (a *PodKillAction) Rollback(ctx context.Context, client kubernetes.Interface, config *rest.Config, exp *v1alpha1.ChaosExperiment) error {
 	// Pod deletion relies on Kubernetes ReplicaSet to self-heal. Rollback is a no-op.
 	return nil
 }

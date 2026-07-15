@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 
-	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -135,7 +134,7 @@ func (a *NodeDrainAction) Inject(ctx context.Context, client kubernetes.Interfac
 					Namespace: pod.Namespace,
 				},
 			}
-			err = client.PolicyV1().Evictions(pod.Namespace).Create(ctx, eviction, metav1.CreateOptions{})
+			err = client.PolicyV1().Evictions(pod.Namespace).Evict(ctx, eviction)
 			if err != nil {
 				// Log eviction failure but continue
 				fmt.Printf("Warning: failed to evict pod %s/%s: %v\n", pod.Namespace, pod.Name, err)
