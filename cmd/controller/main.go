@@ -60,7 +60,6 @@ func main() {
 		setupLog.Error(err, "unable to create client-go client")
 		os.Exit(1)
 	}
-
 	reconciler := &controller.ChaosExperimentReconciler{
 		Client:     mgr.GetClient(),
 		Scheme:     mgr.GetScheme(),
@@ -71,6 +70,17 @@ func main() {
 
 	if err = reconciler.SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "ChaosExperiment")
+		os.Exit(1)
+	}
+
+	schedReconciler := &controller.ChaosScheduleReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Recorder: mgr.GetEventRecorderFor("mayhem-schedule-controller"),
+	}
+
+	if err = schedReconciler.SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "unable to create controller", "controller", "ChaosSchedule")
 		os.Exit(1)
 	}
 
