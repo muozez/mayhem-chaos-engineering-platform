@@ -1,0 +1,238 @@
+package controller
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/record"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/log"
+
+	"mayhem/pkg/api/v1alpha1"
+	"mayhem/pkg/engine"
+	"mayhem/pkg/safety"
+)
+
+const mayhemFinalizer = "mayhem.sh/finalizer"
+
+// ChaosExperimentReconciler reconciles a ChaosExperiment object
+type ChaosExperimentReconciler struct {
+	client.Client
+	Scheme     *runtime.Scheme
+	RESTConfig *rest.Config
+	KubeClient kubernetes.Interface
+	Recorder   record.EventRecorder
+}
+
+// Reconcile is part of the main kubernetes reconciliation loop
+func (r *ChaosExperimentReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	logger := log.FromContext(ctx)
+
+	// Fetch ChaosExperiment resource
+	exp := &v1alpha1.ChaosExperiment{}
+	err := r.Get(ctx, req.NamespacedName, exp)
+	if err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+
+	// Handle deletion/cleanup path
+	if !exp.ObjectMeta.DeletionTimestamp.IsZero() {
+		if controllerutil.ContainsFinalizer(exp, mayhemFinalizer) {
+			logger.Info("Deleting experiment, executing rollback", "name", exp.Name)
+			if exp.Status.Phase == v1alpha1.PhaseRunning {
+				r.runRollback(ctx, exp)
+			}
+			controllerutil.RemoveFinalizer(exp, mayhemFinalizer)
+			if err := r.Update(ctx, exp); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+		return ctrl.Result{}, nil
+	}
+
+	// Register finalizer
+	if !controllerutil.ContainsFinalizer(exp, mayhemFinalizer) {
+		controllerutil.AddFinalizer(exp, mayhemFinalizer)
+		if err := r.Update(ctx, exp); err != nil {
+			return ctrl.Result{}, err
+		}
+	}
+
+	// Initialize Phase if empty
+	if exp.Status.Phase == "" {
+		if err := r.updatePhase(ctx, exp, v1alpha1.PhasePending, "Experiment created, awaiting validation"); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{Requeue: true}, nil
+	}
+
+	switch exp.Status.Phase {
+	case v1alpha1.PhasePending:
+		// Transition to Validating
+		if err := r.updatePhase(ctx, exp, v1alpha1.PhaseValidating, "Validating safety constraints"); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{Requeue: true}, nil
+
+	case v1alpha1.PhaseValidating:
+		// Perform safety validation
+		if err := safety.ValidateExperiment(exp); err != nil {
+			msg := fmt.Sprintf("Safety validation failed: %v", err)
+			logger.Error(err, "Safety check failed")
+			EmitEvent(r.Recorder, exp, corev1.EventTypeWarning, ReasonFailed, msg)
+			_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
+			return ctrl.Result{}, nil
+		}
+
+		// Transition to Running
+		EmitEvent(r.Recorder, exp, corev1.EventTypeNormal, ReasonStarted, "Experiment validation passed. Injecting chaos.")
+		if err := r.updatePhase(ctx, exp, v1alpha1.PhaseRunning, "Injecting and executing chaos"); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{Requeue: true}, nil
+
+	case v1alpha1.PhaseRunning:
+		// Parse experiment duration
+		duration, err := time.ParseDuration(exp.Spec.Action.Duration)
+		if err != nil {
+			// This shouldn't happen due to validation, but handle anyway
+			_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, fmt.Sprintf("Invalid duration: %v", err))
+			return ctrl.Result{}, nil
+		}
+
+		// If start time is not set, set it now
+		if exp.Status.StartTime == nil {
+			now := metav1.Now()
+			exp.Status.StartTime = &now
+			if err := r.Status().Update(ctx, exp); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+
+		// Check if condition 'Injected' is True
+		hasInjected := false
+		for _, cond := range exp.Status.Conditions {
+			if cond.Type == "Injected" && cond.Status == metav1.ConditionTrue {
+				hasInjected = true
+				break
+			}
+		}
+
+		if !hasInjected {
+			// Get action handler and inject
+			handler, err := engine.GetActionHandler(exp.Spec.Action.Type)
+			if err != nil {
+				msg := fmt.Sprintf("Failed to get action handler: %v", err)
+				_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
+				return ctrl.Result{}, nil
+			}
+
+			logger.Info("Injecting chaos fault", "type", exp.Spec.Action.Type)
+			err = handler.Inject(ctx, r.KubeClient, r.RESTConfig, exp)
+			if err != nil {
+				msg := fmt.Sprintf("Injection failed: %v", err)
+				logger.Error(err, "Chaos injection failed")
+				EmitEvent(r.Recorder, exp, corev1.EventTypeWarning, ReasonFailed, msg)
+				// Try to run rollback to ensure clean state
+				_ = handler.Rollback(ctx, r.KubeClient, r.RESTConfig, exp)
+				_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
+				return ctrl.Result{}, nil
+			}
+
+			// Add Injected Condition
+			exp.Status.Conditions = append(exp.Status.Conditions, metav1.Condition{
+				Type:               "Injected",
+				Status:             metav1.ConditionTrue,
+				LastTransitionTime: metav1.Now(),
+				Reason:             "InjectionSucceeded",
+				Message:            "Chaos fault injected successfully",
+			})
+			exp.Status.Message = "Chaos fault running"
+			EmitEvent(r.Recorder, exp, corev1.EventTypeNormal, ReasonRunning, "Chaos fault running inside target workloads")
+			if err := r.Status().Update(ctx, exp); err != nil {
+				return ctrl.Result{}, err
+			}
+		}
+
+		// Check if duration has elapsed
+		elapsed := time.Since(exp.Status.StartTime.Time)
+		if elapsed >= duration {
+			logger.Info("Duration elapsed, initiating rollback", "name", exp.Name)
+			if err := r.updatePhase(ctx, exp, v1alpha1.PhaseRollback, "Duration elapsed, starting rollback"); err != nil {
+				return ctrl.Result{}, err
+			}
+			return ctrl.Result{Requeue: true}, nil
+		}
+
+		// Requeue remaining duration
+		requeueAfter := duration - elapsed
+		return ctrl.Result{RequeueAfter: requeueAfter}, nil
+
+	case v1alpha1.PhaseRollback:
+		r.runRollback(ctx, exp)
+		return ctrl.Result{}, nil
+
+	case v1alpha1.PhaseCompleted, v1alpha1.PhaseFailed:
+		// End of lifecycle
+		return ctrl.Result{}, nil
+	}
+
+	return ctrl.Result{}, nil
+}
+
+func (r *ChaosExperimentReconciler) runRollback(ctx context.Context, exp *v1alpha1.ChaosExperiment) {
+	EmitEvent(r.Recorder, exp, corev1.EventTypeNormal, ReasonRollback, "Rolling back chaos fault")
+	handler, err := engine.GetActionHandler(exp.Spec.Action.Type)
+	if err != nil {
+		_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, fmt.Sprintf("Failed to get rollback handler: %v", err))
+		return
+	}
+
+	err = handler.Rollback(ctx, r.KubeClient, r.RESTConfig, exp)
+	if err != nil {
+		msg := fmt.Sprintf("Rollback execution failed: %v", err)
+		EmitEvent(r.Recorder, exp, corev1.EventTypeWarning, ReasonFailed, msg)
+		_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
+		return
+	}
+
+	// Add RolledBack Condition
+	exp.Status.Conditions = append(exp.Status.Conditions, metav1.Condition{
+		Type:               "RolledBack",
+		Status:             metav1.ConditionTrue,
+		LastTransitionTime: metav1.Now(),
+		Reason:             "RollbackSucceeded",
+		Message:            "Chaos fault rolled back successfully",
+	})
+	EmitEvent(r.Recorder, exp, corev1.EventTypeNormal, ReasonRolledBack, "Rollback completed successfully")
+	EmitEvent(r.Recorder, exp, corev1.EventTypeNormal, ReasonFinished, "Chaos experiment finished")
+	_ = r.updatePhase(ctx, exp, v1alpha1.PhaseCompleted, "Chaos experiment completed and rolled back successfully")
+}
+
+func (r *ChaosExperimentReconciler) updatePhase(ctx context.Context, exp *v1alpha1.ChaosExperiment, phase v1alpha1.ChaosPhase, message string) error {
+	exp.Status.Phase = phase
+	exp.Status.Message = message
+	now := metav1.Now()
+	if phase == v1alpha1.PhaseRunning && exp.Status.StartTime == nil {
+		exp.Status.StartTime = &now
+	}
+	if (phase == v1alpha1.PhaseCompleted || phase == v1alpha1.PhaseFailed) && exp.Status.EndTime == nil {
+		exp.Status.EndTime = &now
+	}
+	return r.Status().Update(ctx, exp)
+}
+
+// SetupWithManager sets up the controller with the Manager.
+func (r *ChaosExperimentReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&v1alpha1.ChaosExperiment{}).
+		Complete(r)
+}
