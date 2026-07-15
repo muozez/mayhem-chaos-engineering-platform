@@ -136,6 +136,7 @@ func (r *ChaosExperimentReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 			}
 
 			logger.Info("Injecting chaos fault", "type", exp.Spec.Action.Type)
+			injectStart := time.Now()
 			err = handler.Inject(ctx, r.KubeClient, r.RESTConfig, exp)
 			if err != nil {
 				msg := fmt.Sprintf("Injection failed: %v", err)
@@ -146,6 +147,7 @@ func (r *ChaosExperimentReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 				_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
 				return ctrl.Result{}, nil
 			}
+			ActionExecutionTime.WithLabelValues(string(exp.Spec.Action.Type)).Observe(time.Since(injectStart).Seconds())
 
 			// Add Injected Condition
 			exp.Status.Conditions = append(exp.Status.Conditions, metav1.Condition{
@@ -203,6 +205,7 @@ func (r *ChaosExperimentReconciler) runRollback(ctx context.Context, exp *v1alph
 		_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
 		return
 	}
+	RollbackTotal.Inc()
 
 	// Add RolledBack Condition
 	exp.Status.Conditions = append(exp.Status.Conditions, metav1.Condition{
@@ -218,6 +221,7 @@ func (r *ChaosExperimentReconciler) runRollback(ctx context.Context, exp *v1alph
 }
 
 func (r *ChaosExperimentReconciler) updatePhase(ctx context.Context, exp *v1alpha1.ChaosExperiment, phase v1alpha1.ChaosPhase, message string) error {
+	oldPhase := exp.Status.Phase
 	exp.Status.Phase = phase
 	exp.Status.Message = message
 	now := metav1.Now()
@@ -227,6 +231,30 @@ func (r *ChaosExperimentReconciler) updatePhase(ctx context.Context, exp *v1alph
 	if (phase == v1alpha1.PhaseCompleted || phase == v1alpha1.PhaseFailed) && exp.Status.EndTime == nil {
 		exp.Status.EndTime = &now
 	}
+
+	// Update Prometheus metrics
+	if oldPhase != phase {
+		if phase == v1alpha1.PhaseRunning {
+			ActiveExperiments.Inc()
+		}
+		if oldPhase == v1alpha1.PhaseRunning {
+			ActiveExperiments.Dec()
+		}
+
+		if phase == v1alpha1.PhaseCompleted {
+			CompletedExperimentsTotal.Inc()
+			if exp.Status.StartTime != nil {
+				ExperimentDuration.Observe(time.Since(exp.Status.StartTime.Time).Seconds())
+			}
+		}
+		if phase == v1alpha1.PhaseFailed {
+			FailedExperimentsTotal.Inc()
+			if exp.Status.StartTime != nil {
+				ExperimentDuration.Observe(time.Since(exp.Status.StartTime.Time).Seconds())
+			}
+		}
+	}
+
 	return r.Status().Update(ctx, exp)
 }
 
