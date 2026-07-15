@@ -14,6 +14,12 @@ clean:
 
 install:
 	kubectl apply -f config/crd/bases/chaos_experiment.yaml
+	kubectl apply -f config/crd/bases/chaos_template.yaml
+	kubectl apply -f config/crd/bases/chaos_schedule.yaml
+	kubectl apply -f config/crd/bases/chaos_policy.yaml
 
 uninstall:
 	kubectl delete -f config/crd/bases/chaos_experiment.yaml
+	kubectl delete -f config/crd/bases/chaos_template.yaml
+	kubectl delete -f config/crd/bases/chaos_schedule.yaml
+	kubectl delete -f config/crd/bases/chaos_policy.yaml

@@ -1,0 +1,108 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: chaosschedules.mayhem.sh
+spec:
+  group: mayhem.sh
+  names:
+    kind: ChaosSchedule
+    listKind: ChaosScheduleList
+    plural: chaosschedules
+    singular: chaosschedule
+    shortNames:
+    - cs
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    served: true
+    storage: true
+    subresources:
+      status: {}
+    additionalPrinterColumns:
+    - name: Schedule
+      type: string
+      jsonPath: .spec.schedule
+      description: The schedule in cron format
+    - name: Last-Scheduled
+      type: string
+      jsonPath: .status.lastScheduledTime
+      description: The last time the experiment was scheduled
+    - name: Age
+      type: date
+      jsonPath: .metadata.creationTimestamp
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          apiVersion:
+            type: string
+          kind:
+            type: string
+          metadata:
+            type: object
+          spec:
+            type: object
+            required:
+            - schedule
+            properties:
+              schedule:
+                type: string
+              templateRef:
+                type: string
+              concurrencyPolicy:
+                type: string
+                enum: [Allow, Forbid, Replace]
+              experimentSpec:
+                type: object
+                properties:
+                  target:
+                    type: object
+                    required:
+                    - kind
+                    properties:
+                      kind:
+                        type: string
+                        enum: [Deployment, StatefulSet, DaemonSet, Pod, Namespace]
+                      name:
+                        type: string
+                      namespace:
+                        type: string
+                      labelSelector:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                  action:
+                    type: object
+                    required:
+                    - type
+                    - duration
+                    properties:
+                      type:
+                        type: string
+                        enum: [PodKill, CPUStress, MemoryStress, NetworkLatency, PacketLoss, DNSFailure, DiskStress, NodeDrain, NodeCordon]
+                      duration:
+                        type: string
+                      config:
+                        type: object
+                        x-kubernetes-preserve-unknown-fields: true
+                  safety:
+                    type: object
+                    properties:
+                      maxAffectedPods:
+                        type: string
+                      forbiddenNamespaces:
+                        type: array
+                        items:
+                          type: string
+                      maxDuration:
+                        type: string
+          status:
+            type: object
+            properties:
+              lastScheduledTime:
+                type: string
+                format: date-time
+              active:
+                type: array
+                items:
+                  type: object
+                  x-kubernetes-preserve-unknown-fields: true
