@@ -3,8 +3,8 @@
 all: build test
 
 build:
-	go build -o bin/mayhem cmd/mayhem/main.go
-	go build -o bin/controller cmd/controller/main.go
+	go build -o bin/mayhem ./cmd/mayhem
+	go build -o bin/controller ./cmd/controller
 
 test:
 	go test -v ./...
