@@ -155,6 +155,7 @@ type ChaosScheduleSpec struct {
 	TemplateRef       string               `json:"templateRef,omitempty"`
 	ExperimentSpec    *ChaosExperimentSpec `json:"experimentSpec,omitempty"`
 	ConcurrencyPolicy string               `json:"concurrencyPolicy,omitempty"`
+	Suspend           bool                 `json:"suspend,omitempty"`
 }
 
 // ChaosScheduleStatus defines the observed state of ChaosSchedule
