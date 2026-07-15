@@ -43,6 +43,11 @@ func (r *ChaosScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, nil // Do not retry for static configuration error
 	}
 
+	if schedule.Spec.Suspend {
+		logger.Info("Schedule is suspended, skipping execution", "schedule", schedule.Name)
+		return ctrl.Result{}, nil
+	}
+
 	// 2. List all ChaosExperiments to find active ones
 	expList := &v1alpha1.ChaosExperimentList{}
 	err = r.List(ctx, expList, client.InNamespace(req.Namespace))
