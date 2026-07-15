@@ -116,3 +116,86 @@ func TestControllerReconciliation(t *testing.T) {
 		t.Fatal("expected pod to be deleted by PodKill injector, but it exists")
 	}
 }
+
+func TestEvaluateGuardrails(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = v1alpha1.AddToScheme(scheme)
+	_ = corev1.AddToScheme(scheme)
+
+	ns := "test-ns"
+
+	// Create ChaosPolicy
+	policy := &v1alpha1.ChaosPolicy{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "test-policy",
+			Namespace: ns,
+		},
+		Spec: v1alpha1.ChaosPolicySpec{
+			Guardrails: []v1alpha1.GuardrailSpec{
+				{
+					Type:      "PodCrash",
+					Threshold: "> 1",
+				},
+				{
+					Type:      "RequestLatency",
+					Threshold: "> 200ms",
+				},
+			},
+		},
+	}
+
+	// Experiment with annotations violating latency threshold
+	expViolatingLatency := &v1alpha1.ChaosExperiment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "exp-lat",
+			Namespace: ns,
+			Annotations: map[string]string{
+				"mayhem.sh/mock-requestlatency": "300ms",
+			},
+		},
+		Spec: v1alpha1.ChaosExperimentSpec{
+			Target: v1alpha1.TargetSpec{
+				Kind:      "Pod",
+				Namespace: ns,
+			},
+		},
+	}
+
+	// Experiment passing latency
+	expPassingLatency := &v1alpha1.ChaosExperiment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "exp-pass",
+			Namespace: ns,
+			Annotations: map[string]string{
+				"mayhem.sh/mock-requestlatency": "100ms",
+			},
+		},
+		Spec: v1alpha1.ChaosExperimentSpec{
+			Target: v1alpha1.TargetSpec{
+				Kind:      "Pod",
+				Namespace: ns,
+			},
+		},
+	}
+
+	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(policy).Build()
+	kubeClient := fake.NewSimpleClientset()
+	reconciler := &ChaosExperimentReconciler{
+		Client:     c,
+		Scheme:     scheme,
+		KubeClient: kubeClient,
+	}
+
+	// 1. Evaluate violating latency
+	err := reconciler.EvaluateGuardrails(context.Background(), expViolatingLatency)
+	if err == nil {
+		t.Error("expected error for latency guardrail violation, got nil")
+	}
+
+	// 2. Evaluate passing latency
+	err = reconciler.EvaluateGuardrails(context.Background(), expPassingLatency)
+	if err != nil {
+		t.Errorf("expected no error for passing latency, got: %v", err)
+	}
+}
+
