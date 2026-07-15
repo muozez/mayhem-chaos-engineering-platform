@@ -370,11 +370,12 @@ func TestValidateTargetPodsWithPolicies(t *testing.T) {
 		},
 	}
 
-	if err := ValidateTargetPodsWithPolicies(podsViolatingLabel, nil, policies); err == nil {
+	exp := &v1alpha1.ChaosExperiment{}
+	if err := ValidateTargetPodsWithPolicies(exp, podsViolatingLabel, nil, policies); err == nil {
 		t.Errorf("expected validation to fail for forbidden label")
 	}
 
-	if err := ValidateTargetPodsWithPolicies(podsViolatingNodePool, nodes, policies); err == nil {
+	if err := ValidateTargetPodsWithPolicies(exp, podsViolatingNodePool, nodes, policies); err == nil {
 		t.Errorf("expected validation to fail for forbidden node pool")
 	}
 
@@ -399,7 +400,7 @@ func TestValidateTargetPodsWithPolicies(t *testing.T) {
 		},
 	}
 
-	if err := ValidateTargetPodsWithPolicies(podsPassing, userNodes, policies); err != nil {
+	if err := ValidateTargetPodsWithPolicies(exp, podsPassing, userNodes, policies); err != nil {
 		t.Errorf("expected validation to pass: %v", err)
 	}
 }

@@ -195,9 +195,40 @@ func ValidateExperimentWithPolicies(exp *v1alpha1.ChaosExperiment, policies []v1
 }
 
 // ValidateTargetPodsWithPolicies performs dynamic validation on resolved target pods and their nodes
-func ValidateTargetPodsWithPolicies(pods []corev1.Pod, nodes []corev1.Node, policies []v1alpha1.ChaosPolicy) error {
+func ValidateTargetPodsWithPolicies(exp *v1alpha1.ChaosExperiment, pods []corev1.Pod, nodes []corev1.Node, policies []v1alpha1.ChaosPolicy) error {
 	for _, policy := range policies {
 		spec := policy.Spec.Safety
+
+		// 0. Check max affected pods dynamically
+		if spec.MaxAffectedPods != "" {
+			var policyLimit int
+			polVal, polIsPct := parsePercentOrInt(spec.MaxAffectedPods)
+			if polIsPct {
+				policyLimit = (len(pods) * polVal) / 100
+				if policyLimit == 0 && polVal > 0 {
+					policyLimit = 1
+				}
+			} else {
+				policyLimit = polVal
+			}
+
+			requestedLimit := len(pods) // default: all resolved pods
+			if exp.Spec.Safety.MaxAffectedPods != "" {
+				expVal, expIsPct := parsePercentOrInt(exp.Spec.Safety.MaxAffectedPods)
+				if expIsPct {
+					requestedLimit = (len(pods) * expVal) / 100
+					if requestedLimit == 0 && expVal > 0 {
+						requestedLimit = 1
+					}
+				} else {
+					requestedLimit = expVal
+				}
+			}
+
+			if requestedLimit > policyLimit {
+				return fmt.Errorf("requested affected pods (%d) exceeds ChaosPolicy %q maxAffectedPods limit of %s (%d pods)", requestedLimit, policy.Name, spec.MaxAffectedPods, policyLimit)
+			}
+		}
 
 		// 1. Check forbidden labels on pods
 		if len(spec.ForbiddenLabels) > 0 {

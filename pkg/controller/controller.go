@@ -115,7 +115,7 @@ func (r *ChaosExperimentReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 						}
 					}
 				}
-				if err := safety.ValidateTargetPodsWithPolicies(pods, nodes, policies); err != nil {
+				if err := safety.ValidateTargetPodsWithPolicies(exp, pods, nodes, policies); err != nil {
 					msg := fmt.Sprintf("Safety Policy violation: %v", err)
 					logger.Error(err, "Dynamic safety policy check failed")
 					EmitEvent(r.Recorder, exp, corev1.EventTypeWarning, ReasonFailed, msg)
