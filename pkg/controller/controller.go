@@ -83,13 +83,44 @@ func (r *ChaosExperimentReconciler) Reconcile(ctx context.Context, req ctrl.Requ
 		return ctrl.Result{Requeue: true}, nil
 
 	case v1alpha1.PhaseValidating:
-		// Perform safety validation
-		if err := safety.ValidateExperiment(exp); err != nil {
+		// Fetch ChaosPolicies in the namespace
+		policyList := &v1alpha1.ChaosPolicyList{}
+		var policies []v1alpha1.ChaosPolicy
+		if err := r.List(ctx, policyList, client.InNamespace(exp.Namespace)); err == nil {
+			policies = policyList.Items
+		}
+
+		// Perform static safety validation (including ChaosPolicies)
+		if err := safety.ValidateExperimentWithPolicies(exp, policies); err != nil {
 			msg := fmt.Sprintf("Safety validation failed: %v", err)
 			logger.Error(err, "Safety check failed")
 			EmitEvent(r.Recorder, exp, corev1.EventTypeWarning, ReasonFailed, msg)
 			_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
 			return ctrl.Result{}, nil
+		}
+
+		// Perform dynamic safety checks (forbidden labels & node pools on target pods)
+		if len(policies) > 0 {
+			pods, err := engine.ResolveTargetPods(ctx, r.KubeClient, exp)
+			if err == nil && len(pods) > 0 {
+				var nodes []corev1.Node
+				nodeMap := make(map[string]bool)
+				for _, pod := range pods {
+					if pod.Spec.NodeName != "" && !nodeMap[pod.Spec.NodeName] {
+						nodeMap[pod.Spec.NodeName] = true
+						if node, err := r.KubeClient.CoreV1().Nodes().Get(ctx, pod.Spec.NodeName, metav1.GetOptions{}); err == nil {
+							nodes = append(nodes, *node)
+						}
+					}
+				}
+				if err := safety.ValidateTargetPodsWithPolicies(pods, nodes, policies); err != nil {
+					msg := fmt.Sprintf("Safety Policy violation: %v", err)
+					logger.Error(err, "Dynamic safety policy check failed")
+					EmitEvent(r.Recorder, exp, corev1.EventTypeWarning, ReasonFailed, msg)
+					_ = r.updatePhase(ctx, exp, v1alpha1.PhaseFailed, msg)
+					return ctrl.Result{}, nil
+				}
+			}
 		}
 
 		// Transition to Running

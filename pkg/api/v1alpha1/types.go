@@ -80,6 +80,10 @@ type SafetySpec struct {
 	MaxAffectedPods string `json:"maxAffectedPods,omitempty"`
 	// Namespaces that are forbidden from chaos targeting (e.g. kube-system)
 	ForbiddenNamespaces []string `json:"forbiddenNamespaces,omitempty"`
+	// Forbidden workload/pod labels
+	ForbiddenLabels map[string]string `json:"forbiddenLabels,omitempty"`
+	// Forbidden node pools
+	ForbiddenNodePools []string `json:"forbiddenNodePools,omitempty"`
 	// Maximum duration allowed for the experiment
 	MaxDuration string `json:"maxDuration,omitempty"`
 }
