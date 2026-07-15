@@ -1,7 +1,6 @@
 package controller
 
 import (
-	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/tools/record"
 	"mayhem/pkg/api/v1alpha1"
 )
