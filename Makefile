@@ -13,13 +13,15 @@ clean:
 	rm -rf bin/
 
 install:
-	kubectl apply -f config/crd/bases/chaos_experiment.yaml
-	kubectl apply -f config/crd/bases/chaos_template.yaml
-	kubectl apply -f config/crd/bases/chaos_schedule.yaml
-	kubectl apply -f config/crd/bases/chaos_policy.yaml
+	kubectl apply -f config/crd/bases/mayhem.sh_chaosexperiments.yaml
+	kubectl apply -f config/crd/bases/mayhem.sh_chaostemplates.yaml
+	kubectl apply -f config/crd/bases/mayhem.sh_chaosschedules.yaml
+	kubectl apply -f config/crd/bases/mayhem.sh_chaospolicies.yaml
 
 uninstall:
-	kubectl delete -f config/crd/bases/chaos_experiment.yaml
-	kubectl delete -f config/crd/bases/chaos_template.yaml
-	kubectl delete -f config/crd/bases/chaos_schedule.yaml
-	kubectl delete -f config/crd/bases/chaos_policy.yaml
+	kubectl delete -f config/crd/bases/mayhem.sh_chaosexperiments.yaml
+	kubectl delete -f config/crd/bases/mayhem.sh_chaostemplates.yaml
+	kubectl delete -f config/crd/bases/mayhem.sh_chaosschedules.yaml
+	kubectl delete -f config/crd/bases/mayhem.sh_chaospolicies.yaml
+
+

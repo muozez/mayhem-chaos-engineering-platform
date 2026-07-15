@@ -1,0 +1,189 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.21.0
+  name: chaostemplates.mayhem.sh
+spec:
+  group: mayhem.sh
+  names:
+    kind: ChaosTemplate
+    listKind: ChaosTemplateList
+    plural: chaostemplates
+    singular: chaostemplate
+  scope: Namespaced
+  versions:
+  - name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: ChaosTemplate is the Schema for the chaostemplates API
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: ChaosTemplateSpec defines the desired state of ChaosTemplate
+            properties:
+              experimentSpec:
+                description: ChaosExperimentSpec defines the desired state of ChaosExperiment
+                properties:
+                  action:
+                    description: ActionSpec defines what chaos fault to apply.
+                    properties:
+                      config:
+                        description: Config contains parameters for specific actions
+                        properties:
+                          cpuLoad:
+                            description: CPU load percentage to inject (CPUStress)
+                            type: integer
+                          cpuWorkers:
+                            description: Number of CPU worker threads to spawn (CPUStress)
+                            type: integer
+                          diskSize:
+                            description: Disk size to consume, e.g., "1Gi" (DiskStress)
+                            type: string
+                          jitter:
+                            description: Jitter for network latency, e.g., "10ms"
+                              (NetworkLatency)
+                            type: string
+                          latency:
+                            description: Latency duration to inject, e.g., "100ms"
+                              (NetworkLatency)
+                            type: string
+                          lossPercent:
+                            description: Percentage of packets to drop (PacketLoss)
+                            type: integer
+                          memorySize:
+                            description: Memory size to consume, e.g., "256Mi" or
+                              "1Gi" (MemoryStress)
+                            type: string
+                        type: object
+                      duration:
+                        description: Duration of the chaos injection, e.g., "60s"
+                          or "5m"
+                        type: string
+                      type:
+                        description: Type of chaos action
+                        type: string
+                    required:
+                    - duration
+                    - type
+                    type: object
+                  safety:
+                    description: SafetySpec defines guardrails and boundaries for
+                      the chaos.
+                    properties:
+                      forbiddenLabels:
+                        additionalProperties:
+                          type: string
+                        description: Forbidden workload/pod labels
+                        type: object
+                      forbiddenNamespaces:
+                        description: Namespaces that are forbidden from chaos targeting
+                          (e.g. kube-system)
+                        items:
+                          type: string
+                        type: array
+                      forbiddenNodePools:
+                        description: Forbidden node pools
+                        items:
+                          type: string
+                        type: array
+                      maxAffectedPods:
+                        description: Maximum number of pods that can be affected simultaneously
+                          (can be a number e.g., 2 or a percentage e.g., "20%")
+                        type: string
+                      maxDuration:
+                        description: Maximum duration allowed for the experiment
+                        type: string
+                    type: object
+                  target:
+                    description: TargetSpec defines the targeted Kubernetes workloads
+                      for chaos.
+                    properties:
+                      kind:
+                        description: Kind of resource to target (Deployment, StatefulSet,
+                          DaemonSet, Pod, Namespace)
+                        type: string
+                      labelSelector:
+                        description: LabelSelector to match target pods (optional)
+                        properties:
+                          matchExpressions:
+                            description: matchExpressions is a list of label selector
+                              requirements. The requirements are ANDed.
+                            items:
+                              description: |-
+                                A label selector requirement is a selector that contains values, a key, and an operator that
+                                relates the key and values.
+                              properties:
+                                key:
+                                  description: key is the label key that the selector
+                                    applies to.
+                                  type: string
+                                operator:
+                                  description: |-
+                                    operator represents a key's relationship to a set of values.
+                                    Valid operators are In, NotIn, Exists and DoesNotExist.
+                                  type: string
+                                values:
+                                  description: |-
+                                    values is an array of string values. If the operator is In or NotIn,
+                                    the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                    the values array must be empty. This array is replaced during a strategic
+                                    merge patch.
+                                  items:
+                                    type: string
+                                  type: array
+                                  x-kubernetes-list-type: atomic
+                              required:
+                              - key
+                              - operator
+                              type: object
+                            type: array
+                            x-kubernetes-list-type: atomic
+                          matchLabels:
+                            additionalProperties:
+                              type: string
+                            description: |-
+                              matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                              map is equivalent to an element of matchExpressions, whose key field is "key", the
+                              operator is "In", and the values array contains only "value". The requirements are ANDed.
+                            type: object
+                        type: object
+                        x-kubernetes-map-type: atomic
+                      name:
+                        description: Name of the specific resource (optional if using
+                          LabelSelector or targeting entire Namespace)
+                        type: string
+                      namespace:
+                        description: Namespace of the target (optional, defaults to
+                          experiment's namespace)
+                        type: string
+                    required:
+                    - kind
+                    type: object
+                required:
+                - action
+                - target
+                type: object
+            required:
+            - experimentSpec
+            type: object
+        type: object
+    served: true
+    storage: true
