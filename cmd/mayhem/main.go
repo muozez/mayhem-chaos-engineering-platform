@@ -23,11 +23,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Usage of mayhem:\n")
 		fmt.Fprintf(os.Stderr, "  mayhem [global flags] <command> [command flags/args]\n\n")
 		fmt.Fprintf(os.Stderr, "Commands:\n")
-		fmt.Fprintf(os.Stderr, "  apply -f <file>     Apply a ChaosExperiment configuration file\n")
-		fmt.Fprintf(os.Stderr, "  create <action>     Create and run a ChaosExperiment (e.g. create podkill)\n")
+		fmt.Fprintf(os.Stderr, "  apply -f <file>     Apply a configuration file (Experiment, Template, Schedule, Policy)\n")
+		fmt.Fprintf(os.Stderr, "  create <action>     Create and run a ChaosExperiment\n")
 		fmt.Fprintf(os.Stderr, "  delete <name>       Delete a ChaosExperiment\n")
 		fmt.Fprintf(os.Stderr, "  stop <name>         Stop a running ChaosExperiment\n")
-		fmt.Fprintf(os.Stderr, "  history             View execution history of experiments\n\n")
+		fmt.Fprintf(os.Stderr, "  history             View execution history of experiments\n")
+		fmt.Fprintf(os.Stderr, "  template <subcmd>   Manage templates (list, describe, delete)\n")
+		fmt.Fprintf(os.Stderr, "  schedule <subcmd>   Manage schedules (list, describe, pause, resume, delete)\n\n")
 		fmt.Fprintf(os.Stderr, "Global Flags:\n")
 		flag.PrintDefaults()
 	}
@@ -75,9 +77,14 @@ func main() {
 		handleStop(client, args[1:])
 	case "history":
 		handleHistory(client, args[1:])
+	case "template":
+		handleTemplate(client, args[1:])
+	case "schedule":
+		handleSchedule(client, args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %q\n", cmd)
 		flag.Usage()
 		os.Exit(1)
 	}
 }
+

@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"text/tabwriter"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -50,11 +51,26 @@ func handleApply(client dynamic.Interface, args []string) {
 		ns = namespace
 	}
 
-	resClient := client.Resource(gvr).Namespace(ns)
+	kind := obj.GetKind()
+	var resourceGVR schema.GroupVersionResource
+	switch kind {
+	case "ChaosExperiment":
+		resourceGVR = schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaosexperiments"}
+	case "ChaosTemplate":
+		resourceGVR = schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaostemplates"}
+	case "ChaosSchedule":
+		resourceGVR = schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaosschedules"}
+	case "ChaosPolicy":
+		resourceGVR = schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaospolicies"}
+	default:
+		fmt.Fprintf(os.Stderr, "Unsupported resource Kind %q\n", kind)
+		os.Exit(1)
+	}
+
+	resClient := client.Resource(resourceGVR).Namespace(ns)
 	_, err = resClient.Create(context.Background(), obj, metav1.CreateOptions{})
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
-			// Retrieve ResourceVersion and update
 			curr, getErr := resClient.Get(context.Background(), obj.GetName(), metav1.GetOptions{})
 			if getErr != nil {
 				fmt.Fprintf(os.Stderr, "Error retrieving current resource: %v\n", getErr)
@@ -66,13 +82,13 @@ func handleApply(client dynamic.Interface, args []string) {
 				fmt.Fprintf(os.Stderr, "Error updating resource: %v\n", updateErr)
 				os.Exit(1)
 			}
-			fmt.Printf("chaosexperiment.mayhem.sh/%s configured\n", obj.GetName())
+			fmt.Printf("%s.%s/%s configured\n", strings.ToLower(kind), resourceGVR.Group, obj.GetName())
 		} else {
 			fmt.Fprintf(os.Stderr, "Error creating resource: %v\n", err)
 			os.Exit(1)
 		}
 	} else {
-		fmt.Printf("chaosexperiment.mayhem.sh/%s created\n", obj.GetName())
+		fmt.Printf("%s.%s/%s created\n", strings.ToLower(kind), resourceGVR.Group, obj.GetName())
 	}
 }
 
@@ -236,3 +252,175 @@ func handleCreate(client dynamic.Interface, args []string) {
 	}
 	fmt.Printf("chaosexperiment.mayhem.sh/%s created and started\n", *name)
 }
+
+func handleTemplate(client dynamic.Interface, args []string) {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "Usage: mayhem template [list | describe <name> | delete <name>]")
+		os.Exit(1)
+	}
+	subcmd := args[0]
+	templateGVR := schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaostemplates"}
+	resClient := client.Resource(templateGVR).Namespace(namespace)
+
+	switch subcmd {
+	case "list":
+		list, err := resClient.List(context.Background(), metav1.ListOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error listing templates: %v\n", err)
+			os.Exit(1)
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
+		fmt.Fprintln(w, "NAME\tACTION\tTARGET")
+		for _, item := range list.Items {
+			name := item.GetName()
+			actionType, _, _ := unstructured.NestedString(item.Object, "spec", "action", "type")
+			targetKind, _, _ := unstructured.NestedString(item.Object, "spec", "target", "kind")
+			fmt.Fprintf(w, "%s\t%s\t%s\n", name, actionType, targetKind)
+		}
+		w.Flush()
+
+	case "describe":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Error: template name is required")
+			os.Exit(1)
+		}
+		name := args[1]
+		obj, err := resClient.Get(context.Background(), name, metav1.GetOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error getting template: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Name:        %s\n", obj.GetName())
+		fmt.Printf("Namespace:   %s\n", obj.GetNamespace())
+		actionType, _, _ := unstructured.NestedString(obj.Object, "spec", "action", "type")
+		actionDur, _, _ := unstructured.NestedString(obj.Object, "spec", "action", "duration")
+		fmt.Printf("Action Type: %s (Duration: %s)\n", actionType, actionDur)
+		targetKind, _, _ := unstructured.NestedString(obj.Object, "spec", "target", "kind")
+		fmt.Printf("Target Kind: %s\n", targetKind)
+
+	case "delete":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Error: template name is required")
+			os.Exit(1)
+		}
+		name := args[1]
+		err := resClient.Delete(context.Background(), name, metav1.DeleteOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error deleting template: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("chaostemplate.mayhem.sh/%s deleted\n", name)
+
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown sub-command: %q\n", subcmd)
+		os.Exit(1)
+	}
+}
+
+func handleSchedule(client dynamic.Interface, args []string) {
+	if len(args) == 0 {
+		fmt.Fprintln(os.Stderr, "Usage: mayhem schedule [list | describe <name> | pause <name> | resume <name> | delete <name>]")
+		os.Exit(1)
+	}
+	subcmd := args[0]
+	schedGVR := schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaosschedules"}
+	resClient := client.Resource(schedGVR).Namespace(namespace)
+
+	switch subcmd {
+	case "list":
+		list, err := resClient.List(context.Background(), metav1.ListOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error listing schedules: %v\n", err)
+			os.Exit(1)
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
+		fmt.Fprintln(w, "NAME\tCRON\tSUSPEND\tLAST SCHEDULED\tMESSAGE")
+		for _, item := range list.Items {
+			name := item.GetName()
+			cron, _, _ := unstructured.NestedString(item.Object, "spec", "cron")
+			suspend, _, _ := unstructured.NestedBool(item.Object, "spec", "suspend")
+			lastScheduled, _, _ := unstructured.NestedString(item.Object, "status", "lastScheduledTime")
+			msg, _, _ := unstructured.NestedString(item.Object, "status", "message")
+			fmt.Fprintf(w, "%s\t%s\t%v\t%s\t%s\n", name, cron, suspend, lastScheduled, msg)
+		}
+		w.Flush()
+
+	case "describe":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Error: schedule name is required")
+			os.Exit(1)
+		}
+		name := args[1]
+		obj, err := resClient.Get(context.Background(), name, metav1.GetOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error getting schedule: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Name:        %s\n", obj.GetName())
+		cron, _, _ := unstructured.NestedString(obj.Object, "spec", "cron")
+		suspend, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend")
+		concurrency, _, _ := unstructured.NestedString(obj.Object, "spec", "concurrencyPolicy")
+		lastScheduled, _, _ := unstructured.NestedString(obj.Object, "status", "lastScheduledTime")
+		fmt.Printf("Cron:        %s\n", cron)
+		fmt.Printf("Suspend:     %v\n", suspend)
+		fmt.Printf("Concurrency: %s\n", concurrency)
+		fmt.Printf("Last Run:    %s\n", lastScheduled)
+
+	case "pause":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Error: schedule name is required")
+			os.Exit(1)
+		}
+		name := args[1]
+		obj, err := resClient.Get(context.Background(), name, metav1.GetOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error getting schedule: %v\n", err)
+			os.Exit(1)
+		}
+		_ = unstructured.SetNestedField(obj.Object, true, "spec", "suspend")
+		_, err = resClient.Update(context.Background(), obj, metav1.UpdateOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error pausing schedule: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("chaosschedule.mayhem.sh/%s paused\n", name)
+
+	case "resume":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Error: schedule name is required")
+			os.Exit(1)
+		}
+		name := args[1]
+		obj, err := resClient.Get(context.Background(), name, metav1.GetOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error getting schedule: %v\n", err)
+			os.Exit(1)
+		}
+		_ = unstructured.SetNestedField(obj.Object, false, "spec", "suspend")
+		_, err = resClient.Update(context.Background(), obj, metav1.UpdateOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error resuming schedule: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("chaosschedule.mayhem.sh/%s resumed\n", name)
+
+	case "delete":
+		if len(args) < 2 {
+			fmt.Fprintln(os.Stderr, "Error: schedule name is required")
+			os.Exit(1)
+		}
+		name := args[1]
+		err := resClient.Delete(context.Background(), name, metav1.DeleteOptions{})
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "Error deleting schedule: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("chaosschedule.mayhem.sh/%s deleted\n", name)
+
+	default:
+		fmt.Fprintf(os.Stderr, "Unknown sub-command: %q\n", subcmd)
+		os.Exit(1)
+	}
+}
+
+
