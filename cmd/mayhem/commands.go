@@ -273,8 +273,8 @@ func handleTemplate(client dynamic.Interface, args []string) {
 		fmt.Fprintln(w, "NAME\tACTION\tTARGET")
 		for _, item := range list.Items {
 			name := item.GetName()
-			actionType, _, _ := unstructured.NestedString(item.Object, "spec", "action", "type")
-			targetKind, _, _ := unstructured.NestedString(item.Object, "spec", "target", "kind")
+			actionType, _, _ := unstructured.NestedString(item.Object, "spec", "experimentSpec", "action", "type")
+			targetKind, _, _ := unstructured.NestedString(item.Object, "spec", "experimentSpec", "target", "kind")
 			fmt.Fprintf(w, "%s\t%s\t%s\n", name, actionType, targetKind)
 		}
 		w.Flush()
@@ -292,10 +292,10 @@ func handleTemplate(client dynamic.Interface, args []string) {
 		}
 		fmt.Printf("Name:        %s\n", obj.GetName())
 		fmt.Printf("Namespace:   %s\n", obj.GetNamespace())
-		actionType, _, _ := unstructured.NestedString(obj.Object, "spec", "action", "type")
-		actionDur, _, _ := unstructured.NestedString(obj.Object, "spec", "action", "duration")
+		actionType, _, _ := unstructured.NestedString(obj.Object, "spec", "experimentSpec", "action", "type")
+		actionDur, _, _ := unstructured.NestedString(obj.Object, "spec", "experimentSpec", "action", "duration")
 		fmt.Printf("Action Type: %s (Duration: %s)\n", actionType, actionDur)
-		targetKind, _, _ := unstructured.NestedString(obj.Object, "spec", "target", "kind")
+		targetKind, _, _ := unstructured.NestedString(obj.Object, "spec", "experimentSpec", "target", "kind")
 		fmt.Printf("Target Kind: %s\n", targetKind)
 
 	case "delete":
@@ -337,7 +337,7 @@ func handleSchedule(client dynamic.Interface, args []string) {
 		fmt.Fprintln(w, "NAME\tCRON\tSUSPEND\tLAST SCHEDULED\tMESSAGE")
 		for _, item := range list.Items {
 			name := item.GetName()
-			cron, _, _ := unstructured.NestedString(item.Object, "spec", "cron")
+			cron, _, _ := unstructured.NestedString(item.Object, "spec", "schedule")
 			suspend, _, _ := unstructured.NestedBool(item.Object, "spec", "suspend")
 			lastScheduled, _, _ := unstructured.NestedString(item.Object, "status", "lastScheduledTime")
 			msg, _, _ := unstructured.NestedString(item.Object, "status", "message")
@@ -357,7 +357,7 @@ func handleSchedule(client dynamic.Interface, args []string) {
 			os.Exit(1)
 		}
 		fmt.Printf("Name:        %s\n", obj.GetName())
-		cron, _, _ := unstructured.NestedString(obj.Object, "spec", "cron")
+		cron, _, _ := unstructured.NestedString(obj.Object, "spec", "schedule")
 		suspend, _, _ := unstructured.NestedBool(obj.Object, "spec", "suspend")
 		concurrency, _, _ := unstructured.NestedString(obj.Object, "spec", "concurrencyPolicy")
 		lastScheduled, _, _ := unstructured.NestedString(obj.Object, "status", "lastScheduledTime")
