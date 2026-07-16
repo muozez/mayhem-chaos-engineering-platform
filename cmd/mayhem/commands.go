@@ -14,6 +14,9 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/runtime/serializer/yaml"
 	"k8s.io/client-go/dynamic"
+	"k8s.io/client-go/rest"
+
+	"mayhem/internal/dashboard"
 )
 
 var gvr = schema.GroupVersionResource{
@@ -419,6 +422,23 @@ func handleSchedule(client dynamic.Interface, args []string) {
 
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown sub-command: %q\n", subcmd)
+		os.Exit(1)
+	}
+}
+
+func handleDashboard(config *rest.Config, args []string) {
+	cmdFlags := flag.NewFlagSet("dashboard", flag.ExitOnError)
+	port := cmdFlags.Int("port", 8082, "Port to run the dashboard server on")
+	cmdFlags.Parse(args)
+
+	srv, err := dashboard.NewServer(config, *port)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Error initializing dashboard server: %v\n", err)
+		os.Exit(1)
+	}
+
+	if err := srv.Start(); err != nil {
+		fmt.Fprintf(os.Stderr, "Error starting dashboard server: %v\n", err)
 		os.Exit(1)
 	}
 }

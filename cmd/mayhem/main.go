@@ -29,7 +29,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  stop <name>         Stop a running ChaosExperiment\n")
 		fmt.Fprintf(os.Stderr, "  history             View execution history of experiments\n")
 		fmt.Fprintf(os.Stderr, "  template <subcmd>   Manage templates (list, describe, delete)\n")
-		fmt.Fprintf(os.Stderr, "  schedule <subcmd>   Manage schedules (list, describe, pause, resume, delete)\n\n")
+		fmt.Fprintf(os.Stderr, "  schedule <subcmd>   Manage schedules (list, describe, pause, resume, delete)\n")
+		fmt.Fprintf(os.Stderr, "  dashboard [--port P] Start the web dashboard (default port 8082)\n\n")
 		fmt.Fprintf(os.Stderr, "Global Flags:\n")
 		flag.PrintDefaults()
 	}
@@ -81,6 +82,8 @@ func main() {
 		handleTemplate(client, args[1:])
 	case "schedule":
 		handleSchedule(client, args[1:])
+	case "dashboard":
+		handleDashboard(config, args[1:])
 	default:
 		fmt.Fprintf(os.Stderr, "Unknown command: %q\n", cmd)
 		flag.Usage()
