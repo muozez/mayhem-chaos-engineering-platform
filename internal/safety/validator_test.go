@@ -5,7 +5,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"mayhem/pkg/api/v1alpha1"
+	"mayhem/api/v1alpha1"
 )
 
 func TestValidateExperiment(t *testing.T) {
@@ -404,4 +404,3 @@ func TestValidateTargetPodsWithPolicies(t *testing.T) {
 		t.Errorf("expected validation to pass: %v", err)
 	}
 }
-
