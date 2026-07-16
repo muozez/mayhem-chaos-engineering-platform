@@ -24,6 +24,16 @@ This enables the creation of complex, orchestrated failure campaigns (e.g., "Che
 
 ---
 
+## ⚙️ Core Tenets
+
+* **🛡️ Built-in Safety Boundaries**: Chaos experiments validate cluster-wide policies before executing, protecting critical namespaces (e.g., `kube-system`) and production node pools.
+* **⏰ Declarative & Automated Scheduling**: Schedule recurring experiments with cron expressions. Supported concurrency settings include `Allow`, `Forbid`, and `Replace`.
+* **🏥 Live Guardrails**: Enforce liveness and health conditions during execution. Supported/planned health check providers include Kubernetes Conditions, Prometheus alerts, and HTTP probes.
+* **⚡ Fail-Safe Automatic Rollback**: Automatically reverts all injected faults once the experiment duration expires or if safety guardrails are violated.
+* **📊 Live Web Dashboard**: A real-time, dark-mode React application powered by WebSocket streams for instant status monitoring, cluster resource mapping, and execution control.
+
+---
+
 ## ⚡ Quick Start (5-Minute Guide)
 
 Get Mayhem up and running in your local Kubernetes cluster in under 5 minutes.
@@ -80,24 +90,20 @@ Access the UI at `http://localhost:8082` to view real-time experiment status, ac
 
 ---
 
-## 🔌 Core Capabilities
+## 📖 Documentation Portal
 
-* **🔌 Extensible Experiment Engine**: Dynamic target resolution matching deployment selectors, with modular chaos fault injectors including pod termination, resource stress, and network latency.
-* **🛡️ Safety Policies (`ChaosPolicy`)**: Define cluster-wide safety boundaries to restrict experiments from executing in production namespaces, on critical node pools, or exceeding duration caps.
-* **⏰ Automated Scheduling (`ChaosSchedule`)**: Schedule recurring experiments with cron expressions. Supports concurrency parameters: `Allow` concurrent runs, `Forbid` new runs, or `Replace` active runs.
-* **⚡ Deterministic Automatic Rollback**: Automatically reverts all injected faults once the experiment duration expires or if safety guardrails are violated.
-* **📊 Live Web Dashboard**: A real-time, dark-mode React application powered by WebSocket streams for instant status monitoring, cluster resource mapping, and execution control.
-* **🏥 Live Guardrails**: Enforce liveness and health conditions during execution. Supported/planned health check providers:
-  * **Kubernetes Conditions** *(Implemented)*
-  * **Prometheus Alerts** *(Planned)*
-  * **HTTP Health Checks** *(Planned)*
+For deep dives into the engine's design, configurations, and extensions, refer to the following documents:
+
+| Document | Description |
+| :--- | :--- |
+| 🏗️ [Architecture & Internals](docs/architecture.md) | Pipeline details, component interactions, sequence diagrams, and directory structure. |
+| 💻 [Contributing Guide](CONTRIBUTING.md) | Local sandbox environment setup, action factory additions, and Web UI tab extensions. |
+| ⚖️ [MIT License](LICENSE) | Legal terms and permissions. |
 
 ---
 
-## 📖 Documentation & Architecture
+## 🤝 Community & Support
 
-For deeper technical details and guides, refer to:
-
-* 🏗️ [Architecture & Internals](docs/architecture.md) — Pipeline details, sequence diagrams, and directory structure.
-* 💻 [Contributing Guide](docs/contributing.md) — How to add new chaos actions or extend the Web dashboard.
-* ⚖️ [MIT License](LICENSE) — Licensing terms.
+* **GitHub Issues**: Report bugs, suggest features, or submit pull requests.
+* **Contributions**: Read our [Contributing Guide](CONTRIBUTING.md) to learn how to add custom fault injectors or UI widgets.
+* **Code of Conduct**: We follow the standard Contributor Covenant Code of Conduct. Please be respectful and helpful.

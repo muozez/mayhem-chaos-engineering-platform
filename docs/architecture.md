@@ -1,47 +1,102 @@
-# Mayhem Architecture & Internals
+# Mayhem Architecture & Internals Reference
 
-This document details the architectural layout, core execution pipeline, and sequence diagrams of the **Mayhem Chaos Engineering Engine**.
+This document provides a detailed breakdown of the technical design, core patterns, state machines, and sequence flow of the **Mayhem Chaos Engineering Engine**.
 
 ---
 
-## 🧠 Core Execution Pipeline
+## 1. Architectural Tenets
 
-Mayhem uses a strict step-by-step state machine for executing chaos experiments. Every run moves through the following pipeline sequentially:
+Mayhem is built on three core design principles:
+
+* **Declarative Isolation**: Chaos is declared using Kubernetes CRDs, integrating directly with existing GitOps pipelines.
+* **Blast-Radius Boundaries**: Strict pre-execution validation checks ensure that experiments cannot exceed global duration caps, affect core infrastructure namespaces, or impact forbidden node pools.
+* **Fail-Safe Automatic Recovery**: All failure injections are time-bound. If the manager crashes, connection fails, or a target's health checks violate guardrail policies, Mayhem triggers an immediate rollback to clean up the cluster.
+
+---
+
+## 2. Component Design & System Layout
 
 ```text
-Experiment
-    │
-    ▼
-Validation
-    │
-    ▼
-Target Resolution
-    │
-    ▼
-Action Execution
-    │
-    ▼
-Guardrails (Loop)
-    │
-    ▼
-Rollback
-    │
-    ▼
-Status Update
+                                  ┌────────────────────────┐
+                                  │   Platform Operator    │
+                                  └───────────┬────────────┘
+                                              │ (kubectl / Web UI)
+                                              ▼
+                                  ┌────────────────────────┐
+                                  │  Kubernetes API Server │
+                                  └─────┬────────────▲─────┘
+                   Watches / Updates    │            │ Pushes Cluster State
+                  (ChaosExperiment CR)  │            │
+                                        ▼            │
+  ┌──────────────────────────────────────────────────┴────────────────────────────────┐
+  │                           Mayhem Controller Daemon                                │
+  │                                                                                   │
+  │  ┌───────────────────────┐   ┌───────────────────────┐   ┌─────────────────────┐  │
+  │  │ Experiment Controller │   │  Schedule Controller  │   │  Safety Validator   │  │
+  │  │  - Reconciles State   │   │  - Parses Cron Strings│   │  - Namespace Checks │  │
+  │  │  - Triggers Rollbacks │   │  - Enforces Policies  │   │  - Max Pod Limits   │  │
+  │  └──────────┬────────────┘   └───────────┬───────────┘   └──────────┬──────────┘  │
+  │             │                            │                          │             │
+  │             │                            ▼                          │             │
+  │             │                     Spawns Experiments                │             │
+  │             ▼                                                       ▼             │
+  │  ┌───────────────────────┐                               ┌─────────────────────┐  │
+  │  │   Execution Factory   │◄──────────────────────────────┤  Guardrails Check   │  │
+  │  │  - Dispatches Action  │                               │  - Pod Health Loop  │  │
+  │  └──────────┬────────────┘                               └─────────────────────┘  │
+  │             │                                                                     │
+  └─────────────┼─────────────────────────────────────────────────────────────────────┘
+                │
+                ▼ (Fault Injection / Recovery)
+  ┌───────────────────────────────────────────────────────────────────────────────────┐
+  │                              Kubernetes Data Plane                                │
+  │                                                                                   │
+  │    ┌──────────────────┐        ┌──────────────────┐        ┌──────────────────┐   │
+  │    │   Target Pod A   │        │   Target Pod B   │        │   Target Node C  │   │
+  │    └──────────────────┘        └──────────────────┘        └──────────────────┘   │
+  └───────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-1. **Validation**: Static safety validation checking forbidden namespaces, policies, and parameters.
-2. **Target Resolution**: Locates the specific pods, deployments, or nodes matching the selection query.
-3. **Action Execution**: Calls the target fault injector (e.g. TC network filter, stress daemon).
-4. **Guardrails**: Runs a background evaluation loop checking liveness and health conditions.
-5. **Rollback**: Cleans up all injected faults, restoring resources to their original state.
-6. **Status Update**: Saves outcomes, events, and performance logs to the Kubernetes API.
+### Key Packages & Roles
+
+* **`mayhem/api/v1alpha1`**: Houses the Custom Resource Definitions (CRDs). The schemas are structured in Go with struct tags mapping directly to OpenAPI properties used by `sigs.k8s.io/controller-runtime`.
+* **`mayhem/internal/controller`**: Implements the reconciliation loops. 
+  * `ExperimentReconciler`: Watches `ChaosExperiment` resources, driving them through their state machine phases (`Validating`, `Running`, `RollingBack`, `Completed`, `Failed`).
+  * `ScheduleReconciler`: Evaluates cron expressions and determines when to trigger new instances, honoring concurrency options (`Allow`, `Forbid`, `Replace`).
+* **`mayhem/internal/actions`**: Fault injection implementation modules. Dispatches execution based on the action spec type (e.g., `PodKill`, `NetworkLatency`, `CPUStress`).
+* **`mayhem/internal/safety`**: Validates blast-radius limits before actions are sent to execution. It fetches active cluster-wide `ChaosPolicies` and checks forbidden node labels and protected namespaces.
+* **`mayhem/internal/guardrails`**: Evaluates targets' real-time health during the `Running` phase. It continuously verifies pod liveness, readiness, and restarts.
+* **`mayhem/internal/dashboard`**: A lightweight HTTP and WebSocket server that streams updates to the React client, providing low-latency visibility into the active cluster chaos.
 
 ---
 
-## 🔀 Sequence Diagram
+## 3. Experiment Lifecycle State Machine
 
-The following sequence diagram illustrates the lifecycle of a chaos experiment from injection to automatic validation and rollback:
+A `ChaosExperiment` transitions through a strict set of phases to guarantee cluster safety:
+
+```text
+[Pending]
+   │
+   ▼
+[Validating] ─────────► (Validation Fails) ─────────► [Failed]
+   │
+   ▼ (Passes Safety Policies)
+[Running] ────────────► (Guardrail Violation) ──────► [RollingBack]
+   │                                                       │
+   ▼ (Duration Expires)                                    ▼
+[RollingBack] ────────► (Rollback Done) ────────────► [Completed] / [Failed]
+```
+
+* **Pending**: The experiment is registered by the Kubernetes API.
+* **Validating**: The reconciler queries cluster-wide `ChaosPolicies` to verify target parameters and namespace constraints.
+* **Running**: The fault engine injects the disruption (e.g., configuring TC network loss, stress utilities). The reconciler spawns a background ticker loop evaluating guardrails.
+* **RollingBack**: Reverts the chaos configuration (e.g., deleting network filter rules, recovering cordoned nodes) to guarantee cluster return to baseline health.
+* **Completed**: The rollback was successful and the experiment completed its planned duration.
+* **Failed**: Either validation failed, a safety policy was violated during execution, or rollback encountered errors.
+
+---
+
+## 4. Sequence Flow Diagram
 
 ```mermaid
 sequenceDiagram
@@ -91,31 +146,46 @@ sequenceDiagram
 
 ---
 
-## 📂 Repository File Tree
+## 5. WebSocket State Stream (JSON Schema)
 
-```text
-mayhem/
-├── api/
-│   └── v1alpha1/              # Kubernetes API CRD Schemas (types.go)
-├── cmd/
-│   ├── controller/            # Spawns the main reconciler manager
-│   └── mayhem/                # Unified CLI entrypoint and dashboard host
-├── config/
-│   └── crd/                   # YAML manifests generated for cluster installation
-├── examples/                  # Standard YAML templates for experiments, schedules, and policies
-├── internal/
-│   ├── actions/               # Injectors performing faults (network, node, podkill, stress)
-│   ├── controller/            # Kubernetes reconciler controllers
-│   ├── dashboard/             # WebSocket API server hosting dashboard
-│   │   └── web/               # React Web UI Dashboard Source
-│   ├── events/                # Emits events to Kubernetes events logger
-│   ├── guardrails/            # Monitors liveness checks during execution
-│   ├── metrics/               # Custom Prometheus metrics
-│   ├── resolver/              # Dynamically resolves Kubernetes kinds to GVR
-│   ├── rollback/              # Invokes rollback actions on fault completion
-│   ├── safety/                # Policy and safety limit validator
-│   └── scheduler/             # Cron trigger expression parser
-├── Makefile                   # Automation scripts
-├── go.mod                     # Project dependencies
-└── LICENSE                    # MIT License file
+The dashboard server streams cluster-wide snapshots every second over `/api/ws`. The payload represents the current state of the engine:
+
+```json
+{
+  "stats": {
+    "activeExperimentsCount": 1,
+    "completedExperimentsCount": 14,
+    "totalExperimentsCount": 15,
+    "activeSchedulesCount": 2,
+    "activePoliciesCount": 1
+  },
+  "experiments": [
+    {
+      "metadata": {
+        "name": "nginx-latency-test",
+        "namespace": "default",
+        "uid": "ff83c00a-2c7d-4d81-92f8-6963bd6c1e3b"
+      },
+      "spec": {
+        "target": { "kind": "Deployment", "name": "nginx", "namespace": "default" },
+        "action": { "type": "NetworkLatency", "duration": "30s" }
+      },
+      "status": {
+        "phase": "Running",
+        "startTime": "2026-07-16T11:00:00Z",
+        "message": "Chaos fault injected successfully"
+      }
+    }
+  ],
+  "schedules": [],
+  "policies": [],
+  "events": [
+    {
+      "type": "Normal",
+      "reason": "ExperimentInjected",
+      "message": "Latency fault of 150ms injected into deployment nginx",
+      "timestamp": "2026-07-16T11:00:01Z"
+    }
+  ]
+}
 ```
