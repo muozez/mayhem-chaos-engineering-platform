@@ -13,8 +13,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 
-	"mayhem/pkg/api/v1alpha1"
-	"mayhem/pkg/controller"
+	"mayhem/api/v1alpha1"
+	"mayhem/internal/controller"
 )
 
 var (

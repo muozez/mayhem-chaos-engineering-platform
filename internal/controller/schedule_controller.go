@@ -15,7 +15,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"sigs.k8s.io/controller-runtime/pkg/log"
 
-	"mayhem/pkg/api/v1alpha1"
+	"mayhem/api/v1alpha1"
+	"mayhem/internal/scheduler"
 )
 
 // ChaosScheduleReconciler reconciles a ChaosSchedule object
@@ -36,7 +37,7 @@ func (r *ChaosScheduleReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 	}
 
 	// 1. Parse Cron expression
-	cronSched, err := ParseCron(schedule.Spec.Schedule)
+	cronSched, err := scheduler.ParseCron(schedule.Spec.Schedule)
 	if err != nil {
 		msg := fmt.Sprintf("Invalid cron schedule %q: %v", schedule.Spec.Schedule, err)
 		r.Recorder.Event(schedule, corev1.EventTypeWarning, "InvalidSchedule", msg)

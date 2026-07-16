@@ -13,7 +13,8 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	fakeclient "sigs.k8s.io/controller-runtime/pkg/client/fake"
 
-	"mayhem/pkg/api/v1alpha1"
+	"mayhem/api/v1alpha1"
+	"mayhem/internal/guardrails"
 )
 
 func TestControllerReconciliation(t *testing.T) {
@@ -180,22 +181,18 @@ func TestEvaluateGuardrails(t *testing.T) {
 
 	c := fakeclient.NewClientBuilder().WithScheme(scheme).WithObjects(policy).Build()
 	kubeClient := fake.NewSimpleClientset()
-	reconciler := &ChaosExperimentReconciler{
-		Client:     c,
-		Scheme:     scheme,
-		KubeClient: kubeClient,
-	}
 
 	// 1. Evaluate violating latency
-	err := reconciler.EvaluateGuardrails(context.Background(), expViolatingLatency)
+	policyList := &v1alpha1.ChaosPolicyList{}
+	_ = c.List(context.Background(), policyList)
+	err := guardrails.Evaluate(context.Background(), kubeClient, expViolatingLatency, policyList.Items)
 	if err == nil {
 		t.Error("expected error for latency guardrail violation, got nil")
 	}
 
 	// 2. Evaluate passing latency
-	err = reconciler.EvaluateGuardrails(context.Background(), expPassingLatency)
+	err = guardrails.Evaluate(context.Background(), kubeClient, expPassingLatency, policyList.Items)
 	if err != nil {
 		t.Errorf("expected no error for passing latency, got: %v", err)
 	}
 }
-
