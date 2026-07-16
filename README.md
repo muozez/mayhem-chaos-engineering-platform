@@ -1,41 +1,60 @@
-# 💀 Mayhem Chaos Engineering Platform
+# 💀 Mayhem Chaos Engineering Engine
 
 > **Break production. Safely.**  
-> A Kubernetes-native Chaos Engineering engine designed to inject controlled failures, evaluate real-time safety guardrails, and execute automatic rollbacks.
+> Mayhem is an engine, not just another operator. It is a Kubernetes-native Chaos Engineering Engine for executing controlled failure experiments with built-in safety policies and automatic rollback.
+
+Modern distributed systems rarely fail because a single pod crashes—they fail because multiple small issues interact in unexpected ways. Mayhem enables engineers to proactively validate these failure scenarios before they impact users.
 
 ---
 
-## 🚀 Introduction & Core Purpose
+## 🚀 Core Philosophy & Features
 
-**Mayhem** is a Kubernetes-native Chaos Engineering platform that helps engineering teams validate the resilience of their infrastructure by safely injecting controlled failures into running workloads. Instead of waiting for unpredictable production incidents, Mayhem allows teams to simulate failures under controlled conditions and verify that monitoring, alerting, autoscaling, redundancy, failover, and recovery mechanisms behave as expected.
+Mayhem is designed with a strict focus on **controlled experiments**, **safety guardrails**, and **deterministic rollback**. Unlike platforms that indiscriminately disrupt infrastructure, Mayhem enforces precise limits on blast radius, concurrency, and target selection.
 
-The platform focuses on **controlled experiments**, **safe execution**, and **automatic recovery**, rather than indiscriminately disrupting infrastructure.
-
-### Why Mayhem?
-* **Safety First**: Features static and dynamic `ChaosPolicy` checks, ensuring that experiments never exceed your cluster's safety boundaries or impact forbidden namespaces.
-* **Declarative Configuration**: Define experiments, schedules, and policies using standard Kubernetes CRDs.
-* **Low Latency Monitoring**: View live experiments, logs, and stats in real-time through a premium WebSocket-powered React dashboard.
-
----
-
-## ✨ Key Features & Capabilities
-
-* 🛡️ **Blast-Radius Guardrails (`ChaosPolicy`)**: Keep chaos contained. Restrict experiments from running in production namespaces, on critical node pools, or exceeding maximum concurrent duration and pod limits.
-* ⏰ **Automated Scheduling (`ChaosSchedule`)**: Schedule periodic chaos runs using cron expressions. Supported concurrency policies include `Allow`, `Forbid`, and `Replace`.
-* 💻 **Premium WebSocket Dashboard**: React SPA built with Tailwind CSS v4 and Google Font Outfit. Embedded directly into the Go binary (`//go:embed`) for a zero-dependency deployment.
-* ⚡ **Fault Injections**:
-  * **Pod Disruption**: `PodKill` deletes matching pods randomly.
-  * **Resource Stress**: `CPUStress` and `MemoryStress` consume target CPU cycles and RAM.
-  * **Network Anomalies**: `NetworkLatency`, `PacketLoss`, and `DNSFailure` test application timeouts and network partition handling.
-  * **Node Operations**: `NodeCordon` and `NodeDrain` simulate physical machine failure.
+### Feature Hierarchy
+1. **🔌 Extensible Experiment Engine**: Dynamic target matching and modular chaos fault injectors including pod termination, resource stress, and network impairments.
+2. **🛡️ Safety Policies (`ChaosPolicy`)**: Define cluster-wide safety rules. Prevent chaos executions in critical namespaces, restrict node groups, or limit execution duration.
+3. **⏰ Automated Scheduling (`ChaosSchedule`)**: Schedule recurring experiments using cron syntax. Supports concurrency settings: `Allow` concurrent runs, `Forbid` new runs, or `Replace` active runs.
+4. **⚡ Deterministic Automatic Rollback**: Automatically reverts all injected faults once the experiment duration expires or if safety guardrails are violated.
+5. **📊 Live Web Dashboard**: A real-time, dark-mode React application powered by WebSocket streams for instant status monitoring, cluster resource mapping, and execution control.
 
 ---
 
-## 🏗️ Architecture & Component Design
+## 🏗️ Architecture & Pipeline
 
-Mayhem is designed with modular packages to isolate concerns. The manager reconciles three main Custom Resource Definitions (CRDs).
+Mayhem separates concern into clear architectural layers. At the heart of Mayhem is the experiment execution pipeline—the "brain" of the engine:
 
-### 📂 Detailed File Structure Tree
+$$\text{Experiment} \longrightarrow \text{Validation} \longrightarrow \text{Target Resolution} \longrightarrow \text{Action Execution} \longrightarrow \text{Guardrails} \longrightarrow \text{Rollback} \longrightarrow \text{Status Update}$$
+
+### 🔌 The Extensible Action Interface
+Adding new failure scenarios to Mayhem is highly straightforward. Every fault injector implements the clean Go interface found in `internal/actions/interface.go`:
+
+```go
+// Action defines the interface for verifying, injecting, and rolling back chaos faults.
+type Action interface {
+	// Validate verifies action-specific requirements or constraints before execution.
+	Validate(ctx context.Context, client kubernetes.Interface, exp *v1alpha1.ChaosExperiment) error
+	// Execute performs the chaos fault injection on targeted resources.
+	Execute(ctx context.Context, client kubernetes.Interface, config *rest.Config, exp *v1alpha1.ChaosExperiment) error
+	// Rollback removes/reverts the chaos injection.
+	Rollback(ctx context.Context, client kubernetes.Interface, config *rest.Config, exp *v1alpha1.ChaosExperiment) error
+}
+```
+
+---
+
+## 🛡️ Guardrails
+
+Guardrails continuously evaluate user-defined health conditions during experiment execution to prevent cascading failures.
+
+* **Supported/Planned Providers**:
+  * **Kubernetes Conditions** *(Implemented)*: Inspects target pod liveness, readiness, and restart counts.
+  * **Prometheus Alerts** *(Planned)*: Queries live Prometheus metric thresholds (e.g. error rate percentage).
+  * **HTTP Health Checks** *(Planned)*: Hits configured microservice health endpoints periodically.
+
+---
+
+## 📂 Repository File Tree
 
 ```text
 mayhem/
@@ -64,7 +83,7 @@ mayhem/
 │   │   └── schedule_controller.go # Runs cron triggering schedules
 │   ├── dashboard/             # WebSocket API server hosting dashboard
 │   │   ├── server.go          # HTTP API handlers, gorilla/websocket state streams
-│   │   └── web/               # React Vite dashboard frontend workspace
+│   │   └── web/               # React Web UI Dashboard Source (React, Vite, Tailwind CSS v4)
 │   │       ├── src/           # SPA components (App.jsx, main.jsx, index.css)
 │   │       └── index.html     # HTML base frame importing Outfit Google Fonts
 │   ├── events/                # Records warning and informational event logs to k8s API
@@ -247,13 +266,7 @@ To implement a new chaos injection type (e.g., `PacketCorruption`):
    # If controller-gen is installed:
    controller-gen object paths="./..."
    ```
-2. **Implement Injector**: Create a folder/file under `internal/actions/` (e.g. `internal/actions/network/corruption.go`). Implement the `Action` interface:
-   ```go
-   type Action interface {
-       Inject(ctx context.Context, target Target, config Config) error
-       Recover(ctx context.Context, target Target, config Config) error
-   }
-   ```
+2. **Implement Injector**: Create a file under `internal/actions/` (e.g. `internal/actions/network/corruption.go`). Implement the `Action` interface.
 3. **Register Action**: Update `internal/actions/factory.go` to match the new action string type and instantiate your implementation.
 4. **Validation Rules**: Update validation methods in `internal/safety/validator.go` to inspect the bounds of your new action.
 
@@ -278,6 +291,14 @@ We are planning the following enhancements for the upcoming releases:
   - **Multi-Cluster Chaos**: Control and inject failures across multiple remote Kubernetes clusters from a single management console.
   - **Event Webhook Triggers**: Support external notifications (Slack, Discord, PagerDuty) on chaos injection starts, failures, and rollbacks.
   - **UI Configuration Builder**: An interactive visual YAML form builder inside the React dashboard to configure advanced experiment schemas without raw typing.
+  - **Scenario Engine**: Move beyond single faults towards multi-step, orchestrated failure campaigns.
+
+### The Vision: Scenario Engine
+In future releases, we will introducing the **Scenario** concept to capture true production failures:
+
+$$\text{Scenario} \longrightarrow \text{Experiment 1 (e.g. Redis Latency)} \longrightarrow \text{Experiment 2 (e.g. Kill Payment Pod)} \longrightarrow \text{Experiment 3 (e.g. CPU Stress)} \longrightarrow \text{Observe / Recovery}$$
+
+Instead of injecting a single point of failure, scenarios represent complex cascades of issues (e.g., "Checkout Failure Scenario") that occur dynamically.
 
 ---
 
