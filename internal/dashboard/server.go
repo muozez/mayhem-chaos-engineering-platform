@@ -1,12 +1,17 @@
 package dashboard
 
 import (
+	"context"
+	"embed"
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/gorilla/websocket"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -16,6 +21,17 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 )
+
+//go:embed all:web/dist
+var distFS embed.FS
+
+var upgrader = websocket.Upgrader{
+	ReadBufferSize:  1024,
+	WriteBufferSize: 1024,
+	CheckOrigin: func(r *http.Request) bool {
+		return true
+	},
+}
 
 var (
 	expGVR      = schema.GroupVersionResource{Group: "mayhem.sh", Version: "v1alpha1", Resource: "chaosexperiments"}
@@ -62,6 +78,9 @@ func (s *Server) Start() error {
 			next(w, r)
 		}
 	}
+
+	// WebSocket route
+	mux.HandleFunc("GET /api/ws", s.handleWS)
 
 	// API routes (using Go 1.22+ path matching)
 	mux.HandleFunc("GET /api/experiments", corsHandler(s.handleListExperiments))
@@ -528,14 +547,143 @@ func (s *Server) handleGetMetrics(w http.ResponseWriter, r *http.Request) {
 
 // Fallback to serve static UI
 func (s *Server) handleStaticFiles(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" && !strings.HasPrefix(r.URL.Path, "/assets/") {
-		// Serve index.html for client side routing
-		r.URL.Path = "/"
+	assetsFS, err := fs.Sub(distFS, "web/dist")
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
 	}
 
-	w.Header().Set("Content-Type", "text/html")
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write([]byte(GetEmbeddedDashboardHTML()))
+	fileServer := http.FileServer(http.FS(assetsFS))
+
+	path := r.URL.Path
+	if path != "/" {
+		// Check if the file exists in the filesystem
+		cleaned := strings.TrimPrefix(path, "/")
+		f, err := assetsFS.Open(cleaned)
+		if err != nil {
+			// If not found, rewrite path to "/" to serve index.html for SPA routing
+			r.URL.Path = "/"
+		} else {
+			f.Close()
+		}
+	}
+
+	fileServer.ServeHTTP(w, r)
+}
+
+func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		log.Printf("Failed to upgrade to websocket: %v", err)
+		return
+	}
+	defer conn.Close()
+
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	ticker := time.NewTicker(1 * time.Second)
+	defer ticker.Stop()
+
+	// Send initial states
+	if err := s.sendWSUpdate(ctx, conn); err != nil {
+		return
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := s.sendWSUpdate(ctx, conn); err != nil {
+				// Client disconnected
+				return
+			}
+		}
+	}
+}
+
+func (s *Server) sendWSUpdate(ctx context.Context, conn *websocket.Conn) error {
+	// Gather experiments
+	expsList, err := s.dynamicClient.Resource(expGVR).List(ctx, metav1.ListOptions{})
+	var exps []interface{}
+	if err == nil && expsList != nil {
+		for _, item := range expsList.Items {
+			exps = append(exps, item.Object)
+		}
+	}
+
+	// Gather schedules
+	schedsList, err := s.dynamicClient.Resource(schedGVR).List(ctx, metav1.ListOptions{})
+	var scheds []interface{}
+	if err == nil && schedsList != nil {
+		for _, item := range schedsList.Items {
+			scheds = append(scheds, item.Object)
+		}
+	}
+
+	// Gather policies
+	policiesList, err := s.dynamicClient.Resource(policyGVR).List(ctx, metav1.ListOptions{})
+	var policies []interface{}
+	if err == nil && policiesList != nil {
+		for _, item := range policiesList.Items {
+			policies = append(policies, item.Object)
+		}
+	}
+
+	// Gather events
+	eventsList, err := s.kubeClient.CoreV1().Events("").List(ctx, metav1.ListOptions{})
+	var filteredEvents []corev1.Event
+	if err == nil && eventsList != nil {
+		for _, item := range eventsList.Items {
+			if strings.Contains(item.Source.Component, "mayhem") || item.InvolvedObject.Kind == "ChaosExperiment" {
+				filteredEvents = append(filteredEvents, item)
+			}
+		}
+	}
+
+	// Calculate stats
+	activeCount := 0
+	completedCount := 0
+	failedCount := 0
+	totalCount := len(exps)
+
+	for _, item := range exps {
+		objMap, ok := item.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		phase, _, _ := unstructured.NestedString(objMap, "status", "phase")
+		switch phase {
+		case "Running":
+			activeCount++
+		case "Completed":
+			completedCount++
+		case "Failed":
+			failedCount++
+		}
+	}
+
+	stats := map[string]interface{}{
+		"totalExperiments":     totalCount,
+		"activeExperiments":    activeCount,
+		"completedExperiments": completedCount,
+		"failedExperiments":    failedCount,
+	}
+
+	updateMsg := map[string]interface{}{
+		"type": "update",
+		"payload": map[string]interface{}{
+			"stats":       stats,
+			"experiments": exps,
+			"schedules":   scheds,
+			"policies":    policies,
+			"events":      filteredEvents,
+		},
+	}
+
+	conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	return conn.WriteJSON(updateMsg)
 }
 
 // GetEmbeddedDashboardHTML returns a beautiful self-contained HTML/JS dashboard

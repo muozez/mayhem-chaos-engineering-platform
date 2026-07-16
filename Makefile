@@ -3,6 +3,7 @@
 all: build test
 
 build:
+	cd internal/dashboard/web && npm run build
 	go build -o bin/mayhem ./cmd/mayhem
 	go build -o bin/controller ./cmd/controller
 
