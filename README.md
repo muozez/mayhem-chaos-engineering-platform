@@ -35,24 +35,49 @@ The platform focuses on **controlled experiments**, **safe execution**, and **au
 
 Mayhem is designed with modular packages to isolate concerns. The manager reconciles three main Custom Resource Definitions (CRDs).
 
-### 📂 Repository Folder Structure
-* 📁 `api/v1alpha1/`: Schema definitions and generated deepcopy methods for CRDs.
-* 📁 `cmd/`: Core entrance points:
-  * 📁 `controller/`: Spawns the Kubernetes Controller Manager.
-  * 📁 `mayhem/`: The unified command-line tool (CLI) supporting resources, templates, schedules, and dashboard hosting.
-* 📁 `config/crd/`: Auto-generated YAML manifests for CRDs.
-* 📁 `internal/`: Core codebase:
-  * 📁 `actions/`: Modular fault enjection actions (common, network, node, podkill, stress).
-  * 📁 `controller/`: Kubernetes controller reconciliation loops.
-  * 📁 `dashboard/`: WebSocket API server and the React frontend.
-    * 📁 `web/`: Vite, React, Tailwind CSS v4, and Outfit font SPA workspace.
-  * 📁 `events/`: Event-emitter helper to broadcast Kubernetes event warnings and logs.
-  * 📁 `guardrails/`: Core evaluation logic to query live cluster state during execution.
-  * 📁 `metrics/`: Custom Prometheus metrics (active experiments, rollbacks, etc.).
-  * 📁 `resolver/`: Dynamic GVR resolver to match resource kinds dynamically.
-  * 📁 `rollback/`: Rollback and clean-up orchestrator.
-  * 📁 `safety/`: Static and dynamic validation handlers.
-  * 📁 `scheduler/`: Cron scheduler string parser and triggering logic.
+### 📂 Detailed File Structure Tree
+
+```text
+mayhem/
+├── api/
+│   └── v1alpha1/              # Kubernetes API Custom Resource Definition Schemas
+│       ├── types.go           # Core Go structs representing spec/status of experiments, schedules, policies
+│       └── zz_generated...   # DeepCopy auto-generated helper functions
+├── cmd/
+│   ├── controller/            # Spawns the main reconciler daemon
+│   │   └── main.go            # Registers custom reconcilers and runs manager
+│   └── mayhem/                # Unified CLI entrypoint
+│       ├── commands.go        # Defines Cobra commands (apply, pause, resume, dashboard)
+│       └── main.go            # Route configurations for CLI execution
+├── config/
+│   └── crd/                   # YAML manifests generated from types.go for cluster installation
+├── examples/                  # Standard YAML templates for experiments, schedules, and policies
+├── internal/
+│   ├── actions/               # Injectors performing faults (common, network, node, podkill, stress)
+│   │   ├── common/            # Shared utilities for execution
+│   │   ├── network/           # TC (traffic control) filters for latency & packet loss
+│   │   ├── node/              # Node level cordon and drain routines
+│   │   ├── podkill/           # Pod random deletion execution logic
+│   │   └── stress/            # CPU/Memory resource stressors
+│   ├── controller/            # Reconcilers running state machines
+│   │   ├── controller.go      # Validating -> Running -> Rollback loop of ChaosExperiment
+│   │   └── schedule_controller.go # Runs cron triggering schedules
+│   ├── dashboard/             # WebSocket API server hosting dashboard
+│   │   ├── server.go          # HTTP API handlers, gorilla/websocket state streams
+│   │   └── web/               # React Vite dashboard frontend workspace
+│   │       ├── src/           # SPA components (App.jsx, main.jsx, index.css)
+│   │       └── index.html     # HTML base frame importing Outfit Google Fonts
+│   ├── events/                # Records warning and informational event logs to k8s API
+│   ├── guardrails/            # Checks live metrics/logs to verify if target is healthy
+│   ├── metrics/               # Exposes custom Prometheus instrumentation metrics
+│   ├── resolver/              # Dynamically resolves GroupVersionResource for generic objects
+│   ├── rollback/              # Invokes reversal of faults upon expiration or violation
+│   ├── safety/                # Static and dynamic validation policies
+│   └── scheduler/             # Parsers for schedules cron strings
+├── Makefile                   # Automation for install, build, test, and uninstall actions
+├── go.mod                     # Project dependencies
+└── LICENSE                    # MIT License file
+```
 
 ---
 
@@ -211,80 +236,51 @@ Now, navigate to `http://localhost:8082` in your browser.
 
 ---
 
-## 💻 Developer Guide
+## 💻 Developer & Contribution Guide
 
-### Frontend Development Workflow
-To run the Web Dashboard with hot-reloading during frontend changes:
+We welcome contributions to Mayhem! Below is the step-by-step guide to adding new features.
+
+### How to Add a New Chaos Action
+To implement a new chaos injection type (e.g., `PacketCorruption`):
+1. **Define Schema**: Update the types in `api/v1alpha1/types.go` if you need new configuration fields. Regenerate code if changes are made:
+   ```bash
+   # If controller-gen is installed:
+   controller-gen object paths="./..."
+   ```
+2. **Implement Injector**: Create a folder/file under `internal/actions/` (e.g. `internal/actions/network/corruption.go`). Implement the `Action` interface:
+   ```go
+   type Action interface {
+       Inject(ctx context.Context, target Target, config Config) error
+       Recover(ctx context.Context, target Target, config Config) error
+   }
+   ```
+3. **Register Action**: Update `internal/actions/factory.go` to match the new action string type and instantiate your implementation.
+4. **Validation Rules**: Update validation methods in `internal/safety/validator.go` to inspect the bounds of your new action.
+
+### How to Add a New Dashboard Tab
 1. Navigate to the web workspace:
    ```bash
    cd internal/dashboard/web
    ```
-2. Install packages and start the Vite dev server:
-   ```bash
-   npm install
-   npm run dev
-   ```
-3. The React app is configured to proxy API and WebSocket connections to the backend running on port `8082`.
-
-### Backend Development Workflow
-* To implement a new chaos injection type, add your action in `internal/actions/` and register it in `factory.go`.
-* Run test suites:
-  ```bash
-  make test
-  ```
+2. Open `src/App.jsx`.
+3. Add a new tab string in `activeTab` states.
+4. Render your custom dashboard view or graphs inside the tab content switcher.
+5. In the backend `internal/dashboard/server.go`, register any new REST endpoint or add WebSocket stream data to `sendWSUpdate()` so it streams dynamically to the frontend.
 
 ---
 
-## 📟 CLI Command Reference
+## 📅 Future Updates & Roadmap
 
-The `mayhem` command line utility provides helpers to manage experiments and schedules:
+We are planning the following enhancements for the upcoming releases:
 
-* **List active experiments**:
-  ```bash
-  ./bin/mayhem experiment list
-  ```
-* **Describe a resource**:
-  ```bash
-  ./bin/mayhem experiment describe <name>
-  ```
-* **Apply resource manifest**:
-  ```bash
-  ./bin/mayhem apply -f examples/experiment.yaml
-  ```
-* **Pause / Resume a Schedule**:
-  ```bash
-  ./bin/mayhem schedule pause <name>
-  ./bin/mayhem schedule resume <name>
-  ```
-* **Manually trigger rollback**:
-  ```bash
-  ./bin/mayhem experiment stop <namespace> <name>
-  ```
+- 🚀 **v0.3 Roadmap**:
+  - **Dynamic Metrics Integrations**: Directly fetch Prometheus/Grafana alert states during experiment execution to trigger automatic rollbacks on SLO breaches.
+  - **Multi-Cluster Chaos**: Control and inject failures across multiple remote Kubernetes clusters from a single management console.
+  - **Event Webhook Triggers**: Support external notifications (Slack, Discord, PagerDuty) on chaos injection starts, failures, and rollbacks.
+  - **UI Configuration Builder**: An interactive visual YAML form builder inside the React dashboard to configure advanced experiment schemas without raw typing.
 
 ---
 
-## ⚖️ MIT License
+## ⚖️ License
 
-```text
-MIT License
-
-Copyright (c) 2026 Mayhem Chaos Engineering Authors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-```
+This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for the full license text.
