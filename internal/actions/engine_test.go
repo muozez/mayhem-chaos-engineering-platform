@@ -1,4 +1,4 @@
-package engine
+package actions
 
 import (
 	"context"
@@ -8,7 +8,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
-	"mayhem/pkg/api/v1alpha1"
+	"mayhem/api/v1alpha1"
+	"mayhem/internal/actions/podkill"
+	"mayhem/internal/resolver"
 )
 
 func TestFactoryAndPodKill(t *testing.T) {
@@ -17,7 +19,7 @@ func TestFactoryAndPodKill(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error getting PodKill handler: %v", err)
 	}
-	if _, ok := handler.(*PodKillAction); !ok {
+	if _, ok := handler.(*podkill.PodKillAction); !ok {
 		t.Fatalf("expected PodKillAction handler, got %T", handler)
 	}
 
@@ -66,7 +68,7 @@ func TestFactoryAndPodKill(t *testing.T) {
 	}
 
 	// Resolve Target Pods
-	pods, err := ResolveTargetPods(context.Background(), client, exp)
+	pods, err := resolver.ResolveTargetPods(context.Background(), client, exp)
 	if err != nil {
 		t.Fatalf("failed to resolve pods: %v", err)
 	}
@@ -75,7 +77,7 @@ func TestFactoryAndPodKill(t *testing.T) {
 	}
 
 	// Inject PodKill (which deletes the pod)
-	err = handler.Inject(context.Background(), client, nil, exp)
+	err = handler.Execute(context.Background(), client, nil, exp)
 	if err != nil {
 		t.Fatalf("failed to inject pod kill: %v", err)
 	}

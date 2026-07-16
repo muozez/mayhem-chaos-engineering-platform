@@ -1,4 +1,4 @@
-package engine
+package common
 
 import (
 	"bytes"
@@ -11,6 +11,14 @@ import (
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 )
+
+// GetFirstContainerName returns the name of the first container in a pod, or empty if none.
+func GetFirstContainerName(pod *corev1.Pod) string {
+	if len(pod.Spec.Containers) > 0 {
+		return pod.Spec.Containers[0].Name
+	}
+	return ""
+}
 
 // ExecCommand runs a command inside a specific container in a Pod and returns stdout and stderr.
 func ExecCommand(ctx context.Context, client kubernetes.Interface, config *rest.Config, podName, namespace, containerName string, cmd []string) (string, string, error) {

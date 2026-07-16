@@ -1,4 +1,4 @@
-package engine
+package podkill
 
 import (
 	"context"
@@ -10,14 +10,26 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
-	"mayhem/pkg/api/v1alpha1"
-	"mayhem/pkg/safety"
+	"mayhem/api/v1alpha1"
+	"mayhem/internal/resolver"
+	"mayhem/internal/safety"
 )
 
 type PodKillAction struct{}
 
-func (a *PodKillAction) Inject(ctx context.Context, client kubernetes.Interface, config *rest.Config, exp *v1alpha1.ChaosExperiment) error {
-	pods, err := ResolveTargetPods(ctx, client, exp)
+func (a *PodKillAction) Validate(ctx context.Context, client kubernetes.Interface, exp *v1alpha1.ChaosExperiment) error {
+	pods, err := resolver.ResolveTargetPods(ctx, client, exp)
+	if err != nil {
+		return err
+	}
+	if len(pods) == 0 {
+		return errors.New("no target pods found matching spec")
+	}
+	return nil
+}
+
+func (a *PodKillAction) Execute(ctx context.Context, client kubernetes.Interface, config *rest.Config, exp *v1alpha1.ChaosExperiment) error {
+	pods, err := resolver.ResolveTargetPods(ctx, client, exp)
 	if err != nil {
 		return err
 	}
