@@ -18,7 +18,7 @@ Modern distributed systems rarely fail because a single pod crashes—they fail 
 ### Future Vision: The Scenario Engine
 Rather than executing single, point-in-time faults, Mayhem's core objective is to model real-world cascading production outages using **Scenarios**:
 
-$$\text{Scenario} \longrightarrow \text{Experiment 1 (e.g., Redis Latency)} \longrightarrow \text{Experiment 2 (e.g., Kill Payment Pod)} \longrightarrow \text{Experiment 3 (e.g., CPU Stress)} \longrightarrow \text{Observe \& Recover}$$
+$$\text{Scenario} \longrightarrow \text{Experiment 1 (e.g., Redis Latency)} \longrightarrow \text{Experiment 2 (e.g., Kill Payment Pod)} \longrightarrow \text{Experiment 3 (e.g., CPU Stress)} \longrightarrow \text{Observe and Recover}$$
 
 This enables the creation of complex, orchestrated failure campaigns (e.g., "Checkout Outage Scenario") containing multiple sequential, timed steps.
 
